@@ -1,0 +1,4 @@
+menu_item :main :Apagar :cmd_output :3000:quiet :sh /mnt/onboard/.adds/subir-capturas/vigilar.sh apagar
+  chain_always :power :shutdown
+menu_item :main :Reiniciar :cmd_output :3000:quiet :sh /mnt/onboard/.adds/subir-capturas/vigilar.sh apagar
+  chain_always :power :reboot

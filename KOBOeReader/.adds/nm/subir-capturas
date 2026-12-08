@@ -1,0 +1,6 @@
+menu_item :main   :Subir capturas :nickel_wifi :enable
+  chain_success   :nickel_wifi :autoconnect_silent
+  chain_success   :cmd_spawn :quiet :exec sh /mnt/onboard/.adds/subir-capturas/subir.sh
+menu_item :reader :Subir capturas :nickel_wifi :enable
+  chain_success   :nickel_wifi :autoconnect_silent
+  chain_success   :cmd_spawn :quiet :exec sh /mnt/onboard/.adds/subir-capturas/subir.sh

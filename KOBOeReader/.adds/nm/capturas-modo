@@ -1,0 +1,2 @@
+menu_item :main :Activar capturas :cmd_spawn :quiet:exec sh /mnt/onboard/.adds/subir-capturas/vigilar.sh toggle
+menu_item :reader :Activar capturas :cmd_spawn :quiet:exec sh /mnt/onboard/.adds/subir-capturas/vigilar.sh toggle
