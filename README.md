@@ -17,6 +17,7 @@ Con estos scripts el botón de encendido del Kobo pasa a hacer capturas de panta
 - [Desinstalar](#desinstalar)
 - [Opcional - El servidor (copyparty y rclone)](#opcional---el-servidor-copyparty-y-rclone)
 - [Notas](#notas)
+- [Licencia](#licencia)
 
 ## Requisitos
 
@@ -25,7 +26,7 @@ Con estos scripts el botón de encendido del Kobo pasa a hacer capturas de panta
 - [NickelDBus](https://github.com/shermp/NickelDBus/releases), para los avisos en pantalla y para activar y desactivar el modo captura.
 - Un servidor donde subir las capturas. Los scripts están hechos para **copyparty**, pero esta parte es de libre elección (ver [Opcional - El servidor](#opcional---el-servidor-copyparty-y-rclone)).
 
-No hace falta instalar nada más en el Kobo: para subir las capturas se usa `curl` si existe y, si no, el `nc` o el `wget` que ya trae.
+No hace falta instalar nada más en el Kobo: para subir las capturas se usa `curl` si existe y, si no, el `nc` que ya trae.
 
 ## Instalación
 
@@ -67,6 +68,8 @@ Conectaremos el Kobo por USB, le daremos a **"Conectar"** y en el explorador de 
 - **SEGUNDOS_ESPERA_RED** --> Tiempo máximo esperando al wifi y al servidor. Por defecto `45`.
 - **MINUTOS_SIN_CAPTURAS_PARA_DESACTIVAR** --> Desactiva solo el modo captura tras esos minutos sin capturas. Con `0` no se desactiva nunca.
 
+También valen los nombres antiguos (`URL`, `PASSWORD`, `PATRON`, `ESPERA_RED` e `INACTIVO_MIN`), así que no hace falta cambiar un `config.sh` que ya tuviéramos.
+
 ### Editar Kobo eReader.conf
 
 En `.kobo/Kobo/Kobo eReader.conf`, debajo de `[FeatureSettings]`, **agregaremos la siguiente línea** para que el Kobo no indexe las carpetas ocultas:
@@ -107,7 +110,7 @@ Al abrir **NickelMenu** nos aparecerán las nuevas opciones:
 
 ![Aviso de capturas enviadas](img/NickelMenu_captura_subida.png)
 
-Cada captura se guarda en el servidor como `kobo_AAAAMMDD-HHMMSS_<nombre original>.png`, con la fecha y hora en que se hizo. Si la subida falla, la captura se queda en el Kobo para el siguiente intento.
+Cada captura se guarda en el servidor como `kobo_AAAAMMDD-HHMMSS_<nombre original>.png`, con la fecha y hora en que se hizo (los espacios, tildes y símbolos del nombre se cambian por `_`). Si la subida falla, la captura se queda en el Kobo para el siguiente intento.
 
 ## Actualizar
 
@@ -122,9 +125,13 @@ Cada captura se guarda en el servidor como `kobo_AAAAMMDD-HHMMSS_<nombre origina
 Todo queda registrado en `.adds/subir-capturas/subir.log`, que podremos ver conectando el Kobo por USB.
 
 - **`vigilar: falta NickelDBus`** --> NickelDBus no está instalado.
-- **"No conecta con el servidor"** --> Revisar la red, `URL_SERVIDOR` y `PASSWORD_SERVIDOR`.
-- **"Sin herramienta de subida"** --> El Kobo no tiene `curl` ni `nc`. Copiaremos un [curl estático para armv7](https://github.com/stunnel/static-curl/releases) en `.adds/subir-capturas/curl`.
-- **`respuesta: 403`** --> El servidor ha rechazado la subida por contraseña o permisos.
+- **"No conecta con el servidor"** --> Nadie responde en `URL_SERVIDOR`. Revisar el wifi, la dirección y el puerto.
+- **"Contraseña incorrecta (401)"** --> Revisar `PASSWORD_SERVIDOR`.
+- **"Sin permiso (403)"** --> La contraseña no es correcta o la cuenta no puede subir a esa carpeta.
+- **"La carpeta no existe (404)"** o **"El servidor responde con error..."** --> Revisar `URL_SERVIDOR` y el propio servidor. Un `301` o `302` indica que redirige a otra dirección, por ejemplo a `https://`.
+- **"Subida en marcha"** --> Hay otra subida sin terminar y esperamos a que acabe. Si el servidor deja de contestar, se corta sola al minuto.
+- **"Sin herramienta de subida"** --> El Kobo no tiene `curl` ni `nc`, o la URL es `https://` y no hay `curl`. Copiaremos un [curl estático para armv7](https://github.com/stunnel/static-curl/releases) en `.adds/subir-capturas/curl`.
+- **`respuesta: ...` en el log** --> Lo que ha contestado el servidor al rechazar una captura. `(nada)` es que no ha contestado.
 - **"No hay capturas" pero sí las hay** --> Ajustar `PATRON_CAPTURAS`.
 - **Error de configuración de NickelMenu** tras copiar ficheros --> Reiniciar el Kobo.
 
@@ -134,7 +141,7 @@ El log también indica cómo vigila el Kobo las capturas: `activado (modo inotif
 
 - **`vigilar.sh`** activa el modo captura con NickelDBus, cambia el nombre de la opción del menú reescribiendo `nm/capturas-modo` y vigila la raíz del Kobo con `inotifyd` o, si no lo hay, comprobándola cada segundo sin lanzar procesos.
 - **`subir.sh`** sube cada PNG con `PUT` y la cabecera `PW` de copyparty, y solo lo borra si recibe `200` o `201`.
-- **`comun.sh`** tiene lo que comparten los dos scripts: configuración, registro, avisos y comprobación del wifi.
+- **`comun.sh`** tiene lo que comparten los dos scripts: configuración, registro, avisos, comprobación del wifi y búsqueda de capturas.
 - Los scripts **se ejecutan desde una copia en `/tmp`** para no bloquear la memoria del Kobo si se conecta el USB con el modo captura activo. Al desconectarlo, el vigilante se relanza solo.
 
 ## Desinstalar
@@ -175,18 +182,18 @@ En mi caso **acaban en OneDrive, en `Documentos/Kobo/Capturas`**, con la fecha y
 
 Pero esto es **muy configurable**: se puede usar otro servidor, dejar las capturas donde lleguen o incluso **ejecutar rclone directamente en el Kobo** (tiene versión para ARM) y subirlas a la nube sin un servidor que haga de pasarela como en mi caso. En ese caso habría que adaptar la subida de `subir.sh`.
 
-# Notas
+## Notas
 
 - **No actualices el firmware** si estás en 4.x: con 5.x o 6.x NickelMenu deja de funcionar.
-<p>
 
 - Con **funda magnética** se puede dejar el modo captura activo sin problema, ya que la funda sigue suspendiendo y despertando el Kobo. Sin funda, **el botón no despierta el Kobo** mientras el modo captura esté activo.
-<p>
 
 - Si haces una captura **mientras se ve un aviso**, el aviso saldrá en la captura.
-<p>
 
-- Si el Kobo se reinicia sin usar las opciones del menú, pulsaremos **"Desactivar capturas" y luego "Activar capturas"** para recuperar los avisos.
-<p>
+- Si el Kobo se reinicia sin usar las opciones del menú, el botón sigue haciendo capturas pero sin avisos ni subida automática. Pulsaremos **"Subir capturas"** para recuperarlos.
 
 - Gracias a [NickelMenu](https://github.com/pgaskin/NickelMenu) (pgaskin), [NickelDBus](https://github.com/shermp/NickelDBus) (shermp), [copyparty](https://github.com/9001/copyparty) (9001) y a la comunidad de [MobileRead](https://www.mobileread.com/forums/forumdisplay.php?f=223).
+
+## Licencia
+
+[MIT](LICENSE)

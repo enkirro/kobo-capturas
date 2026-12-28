@@ -28,11 +28,41 @@ hay_red() {
   return 1
 }
 
+segundos_encendido() {
+  read -r encendido _ < /proc/uptime 2>/dev/null || encendido=0
+  echo "${encendido%.*}"
+}
+
 cargar_configuracion() {
-  PATRON_CAPTURAS='^screen.*\.png$'
-  SEGUNDOS_ESPERA_RED=45
-  MINUTOS_SIN_CAPTURAS_PARA_DESACTIVAR=0
-  [ -f "$DIR/config.sh" ] || return 1
-  tr -d '\r' < "$DIR/config.sh" > "/tmp/$NOMBRE-config.sh" && . "/tmp/$NOMBRE-config.sh"
-  rm -f "/tmp/$NOMBRE-config.sh"
+  configuracion="/tmp/$NOMBRE-config.$$"
+  [ -f "$DIR/config.sh" ] && tr -d '\r' < "$DIR/config.sh" > "$configuracion" && . "$configuracion"
+  configuracion_leida=$?
+  rm -f "$configuracion"
+  aceptar_nombres_antiguos
+  completar_valores_por_defecto
+  return "$configuracion_leida"
+}
+
+aceptar_nombres_antiguos() {
+  URL_SERVIDOR="${URL_SERVIDOR:-$URL}"
+  PASSWORD_SERVIDOR="${PASSWORD_SERVIDOR:-$PASSWORD}"
+  PATRON_CAPTURAS="${PATRON_CAPTURAS:-$PATRON}"
+  SEGUNDOS_ESPERA_RED="${SEGUNDOS_ESPERA_RED:-$ESPERA_RED}"
+  MINUTOS_SIN_CAPTURAS_PARA_DESACTIVAR="${MINUTOS_SIN_CAPTURAS_PARA_DESACTIVAR:-$INACTIVO_MIN}"
+}
+
+completar_valores_por_defecto() {
+  [ -n "$PATRON_CAPTURAS" ] || PATRON_CAPTURAS='^screen.*\.png$'
+  SEGUNDOS_ESPERA_RED="${SEGUNDOS_ESPERA_RED:-45}"
+  MINUTOS_SIN_CAPTURAS_PARA_DESACTIVAR="${MINUTOS_SIN_CAPTURAS_PARA_DESACTIVAR:-0}"
+}
+
+nombres_de_capturas() {
+  for fichero in "$ONBOARD"/*; do
+    [ -f "$fichero" ] && printf '%s\n' "${fichero##*/}"
+  done | grep -i -E -e "$PATRON_CAPTURAS"
+}
+
+contar_capturas() {
+  NUM_CAPTURAS=$(nombres_de_capturas | grep -c '')
 }

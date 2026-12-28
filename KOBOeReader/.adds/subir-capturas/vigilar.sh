@@ -9,6 +9,8 @@ FICHERO_PID_PRINCIPAL=/tmp/vigilar-capturas.pid
 FICHERO_PID_VIGILANTE=/tmp/vigilar-capturas.vigilante
 FICHERO_ULTIMA_CAPTURA=/tmp/vigilar-capturas.ultima
 LANZADOR_INOTIFYD=/tmp/vigilar-capturas-evento.sh
+CANDADO=/tmp/vigilar-capturas.lock
+SEGUNDOS_ENTRE_PULSACIONES=1
 ESTADO="$DIR/estado"
 MENU="$NM_DIR/capturas-modo"
 
@@ -17,17 +19,20 @@ main() {
   cd / || exit 1
   case "$1" in
     toggle) alternar_modo_captura ;;
-    start) activar_modo_captura ;;
+    start) reservar_cambio_de_modo && activar_modo_captura ;;
     stop) desactivar_modo_captura_con_aviso ;;
     apagar) desactivar_modo_captura_si_esta_activo ;;
+    reanudar) reanudar_vigilancia_si_hace_falta ;;
     w) avisar_si_es_captura "$3" ;;
-    *) echo "uso: $0 toggle|start|stop|apagar" && exit 1 ;;
+    *) echo "uso: $0 toggle|start|stop|apagar|reanudar" && exit 1 ;;
   esac
 }
 
 alternar_modo_captura() {
+  reservar_cambio_de_modo
   if modo_captura_activo; then
     desactivar_modo_captura_con_aviso
+    sleep "$SEGUNDOS_ENTRE_PULSACIONES"
   else
     activar_modo_captura
   fi
@@ -37,7 +42,54 @@ modo_captura_activo() {
   [ "$(cat "$ESTADO" 2>/dev/null)" = on ]
 }
 
+reservar_cambio_de_modo() {
+  mkdir "$CANDADO" 2>/dev/null || recuperar_candado_huerfano || ignorar_pulsacion_repetida
+  echo $$ > "$CANDADO/pid"
+  trap liberar_cambio_de_modo EXIT
+}
+
+recuperar_candado_huerfano() {
+  sleep $((SEGUNDOS_ENTRE_PULSACIONES * 3))
+  [ -d "$CANDADO" ] || return 1
+  pid=$(cat "$CANDADO/pid" 2>/dev/null)
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && return 1
+  rm -rf "$CANDADO"
+  mkdir "$CANDADO" 2>/dev/null
+}
+
+ignorar_pulsacion_repetida() {
+  registrar "pulsación repetida, se ignora"
+  exit 0
+}
+
+liberar_cambio_de_modo() {
+  trap - EXIT
+  [ "$(cat "$CANDADO/pid" 2>/dev/null)" = "$$" ] && rm -rf "$CANDADO"
+}
+
 activar_modo_captura() {
+  iniciar_vigilancia
+  registrar "activado (modo $MODO_VIGILANCIA)"
+  avisar "Capturas activadas" "Pulsa el botón de encendido"
+  dormir "$SEGUNDOS_ENTRE_PULSACIONES"
+  liberar_cambio_de_modo
+  supervisar_vigilante
+}
+
+reanudar_vigilancia_si_hace_falta() {
+  modo_captura_activo && ! vigilancia_en_marcha || return 0
+  reservar_cambio_de_modo
+  iniciar_vigilancia
+  registrar "vigilancia reanudada (modo $MODO_VIGILANCIA)"
+  liberar_cambio_de_modo
+  supervisar_vigilante
+}
+
+vigilancia_en_marcha() {
+  es_nuestro "$(cat "$FICHERO_PID_PRINCIPAL" 2>/dev/null)"
+}
+
+iniciar_vigilancia() {
   detener_procesos_anteriores
   exigir_nickeldbus
   cargar_configuracion
@@ -46,10 +98,7 @@ activar_modo_captura() {
   qndb -m nsScreenshots enable >/dev/null 2>&1
   guardar_estado on
   lanzar_vigilante
-  registrar "activado (modo $MODO_VIGILANCIA)"
   trap terminar TERM INT
-  avisar "Capturas activadas" "Pulsa el botón de encendido"
-  supervisar_vigilante
 }
 
 exigir_nickeldbus() {
@@ -151,15 +200,14 @@ lanzar_sondeo() {
 }
 
 sondear_capturas() {
-  recuento_anterior=""
+  pngs_anteriores=""
   while true; do
     sleep 1
     if memoria_montada; then
       contar_pngs
-      [ -n "$recuento_anterior" ] && [ "$PNGS" -gt "$recuento_anterior" ] && avisar_captura
-      recuento_anterior=$PNGS
+      [ "$PNGS" = "$pngs_anteriores" ] || comprobar_capturas_nuevas
     else
-      recuento_anterior=""
+      pngs_anteriores=""
     fi
   done
 }
@@ -171,15 +219,22 @@ contar_pngs() {
   done
 }
 
+comprobar_capturas_nuevas() {
+  contar_capturas
+  [ -n "$pngs_anteriores" ] && [ "$NUM_CAPTURAS" -gt "$capturas_anteriores" ] && avisar_captura
+  pngs_anteriores=$PNGS
+  capturas_anteriores=$NUM_CAPTURAS
+}
+
 avisar_si_es_captura() {
-  case "$1" in
-    *.png | *.PNG) avisar_captura ;;
-  esac
+  cargar_configuracion
+  echo "$1" | grep -q -i -E -e "$PATRON_CAPTURAS" || return 0
+  contar_capturas
+  avisar_captura
 }
 
 avisar_captura() {
-  contar_pngs
-  avisar "Captura guardada" "$PNGS en el Kobo" 1500
+  avisar "Captura guardada" "$NUM_CAPTURAS en el Kobo" 1500
   date +%s > "$FICHERO_ULTIMA_CAPTURA"
   hay_red && subir_en_segundo_plano
 }
@@ -190,14 +245,15 @@ subir_en_segundo_plano() {
 
 desactivar_modo_captura_con_aviso() {
   desactivar_modo_captura
-  contar_pngs
+  cargar_configuracion
+  contar_capturas
   avisar "Capturas desactivadas" "$(describir_pendientes)"
   registrar "desactivado"
 }
 
 describir_pendientes() {
-  if [ "$PNGS" -gt 0 ]; then
-    echo "$PNGS pendiente(s) de subir"
+  if [ "$NUM_CAPTURAS" -gt 0 ]; then
+    echo "$NUM_CAPTURAS pendiente(s) de subir"
   else
     echo "Nada pendiente de subir"
   fi
@@ -221,13 +277,14 @@ desactivar_funcion_de_captura() {
 
 detener_procesos_anteriores() {
   for fichero_pid in "$FICHERO_PID_PRINCIPAL" "$FICHERO_PID_VIGILANTE"; do
-    detener_si_es_nuestro "$(cat "$fichero_pid" 2>/dev/null)"
+    pid=$(cat "$fichero_pid" 2>/dev/null)
+    es_nuestro "$pid" && kill "$pid"
     rm -f "$fichero_pid"
   done
 }
 
-detener_si_es_nuestro() {
-  [ -n "$1" ] && grep -q vigilar "/proc/$1/cmdline" 2>/dev/null && kill "$1"
+es_nuestro() {
+  [ -n "$1" ] && grep -q vigilar "/proc/$1/cmdline" 2>/dev/null
 }
 
 guardar_estado() {
